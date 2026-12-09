@@ -1,0 +1,19 @@
+# Secrets and local settings
+studio/config/
+client_secret*.json
+token.json
+
+# Generated at runtime
+studio/work/
+studio/imports/
+studio/bin/
+shorts/*
+!shorts/.gitkeep
+__pycache__/
+*.pyc
+
+# Videos
+*.mp4
+*.mkv
+*.mov
+*.webm

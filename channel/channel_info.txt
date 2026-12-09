@@ -1,0 +1,24 @@
+CHANNEL: Respawn Rookie
+HANDLE: @RespawnRookieYt  (https://www.youtube.com/@RespawnRookieYt)
+
+FILES:
+profile_picture.png  (800x800)   -> Studio > Customization > Profile > Picture
+banner.png           (2560x1440) -> Studio > Customization > Profile > Banner image
+banner_safe_area_preview.png and profile_circle_preview.png are for checking only, don't upload.
+
+DESCRIPTION (paste in Studio > Customization > Profile > Description):
+
+Respawn Rookie: a beginner's journey through video games. Fail. Respawn. Repeat.
+
+🎮 Apex Legends streams and gameplay
+🕹️ Gaming history and fun facts in under a minute
+✏️ Stickman animated Shorts with bad jokes
+
+New videos every week. Subscribe and learn (and lose) with me!
+
+Business / collabs: add your email here
+
+PLAYLISTS TO CREATE:
+- Apex Legends Streams
+- Apex Highlights
+- Gaming Facts (the Shorts in the shorts folder)
