@@ -19,4 +19,4 @@ See [studio/README.txt](studio/README.txt) for the OBS tips and the one-time You
 
 - Only use the YouTube link import on videos you own. Downloading other people's videos breaks YouTube's terms.
 - Never commit `studio/config/` (it holds your Google `client_secret.json` and sign-in token). It is in `.gitignore`.
-- Video scripts for demoing the tool: [video-guide.md](video-guide.md) and [video-script-3min.md](video-script-3min.md).
+- Channel branding and the video scripts for demoing this tool are kept outside this repo, in `..\RespawnRookieYtChannel\`.
