@@ -25,6 +25,12 @@ OBS TIPS
 - Turn on the Replay Buffer (Settings > Output) and set a hotkey: press it right after a great
   play and OBS saves the last 30-60 s as a ready-made clip into the same folder.
 - Recording game and mic on separate audio tracks is fine: all tracks are mixed together automatically.
+- Put your MIC ALONE on its own track and "Suggest highlights" also listens for your reactions
+  (yelling, laughing louder than normal talk), not just loud gameplay. In OBS:
+  Settings > Output > Recording > tick Audio Tracks 1 and 2, then Edit > Advanced Audio Properties:
+  Mic/Aux on tracks 1 + 2, Desktop Audio on track 1 only. The mic track is found automatically.
+  If it picks the wrong one, add  "mic_track": 2  to config\config.json (OBS track number; 0 = off).
+  Older recordings with one track work the same as before.
 
 IMPORT FROM A YOUTUBE LINK (your own streams / videos)
 - In the left panel paste the video link and one time range per line, e.g.  12:34-13:10

@@ -446,26 +446,82 @@ def import_url():
 
 
 # -------------------------------------------------------------- highlights
-def do_highlights(path):
-    cache = WORK / "highlights" / (hashlib.md5(f"{path}{Path(path).stat().st_mtime}".encode()).hexdigest()[:12] + ".json")
-    if cache.exists():
-        return json.loads(cache.read_text())
-    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "8000",
+def track_rms(path, track):
+    """Loudness of one audio track, one value per second (8 kHz mono is plenty for this)."""
+    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-map", f"0:a:{track}", "-vn", "-ac", "1", "-ar", "8000",
                         "-f", "s16le", "-"], capture_output=True, creationflags=POPEN_FLAGS)
     a = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768
-    if len(a) < 8000 * 10:
-        return []
     n = len(a) // 8000
-    rms = np.sqrt((a[:n * 8000].reshape(n, 8000) ** 2).mean(axis=1))
+    return np.sqrt((a[:n * 8000].reshape(n, 8000) ** 2).mean(axis=1)) if n else np.zeros(0)
+
+
+def quiet_mask(rms):
+    """Seconds that are (near) silent: a mic track is mostly this, game audio almost never is."""
+    return rms < max(0.003, 0.15 * float(np.percentile(rms, 95)))
+
+
+def find_mic(levels):
+    """Index of the mic-only track, or None. config.json "mic_track" (1 = OBS track 1) overrides; 0 turns it off."""
+    want = CFG.get("mic_track")
+    if want is not None:
+        i = int(want) - 1
+        return i if 0 <= i < len(levels) and len(levels[i]) else None
+    if len(levels) < 2:
+        return None
+    quiet = [quiet_mask(r).mean() if len(r) and np.percentile(r, 95) > 0.002 else -1 for r in levels]
+    best = int(np.argmax(quiet))
+    others = max((q for i, q in enumerate(quiet) if i != best), default=-1)
+    return best if quiet[best] >= 0.25 and quiet[best] - others >= 0.15 else None
+
+
+def do_highlights(path):
+    key = f"v2|{path}|{Path(path).stat().st_mtime}|{CFG.get('mic_track')}"
+    cache = WORK / "highlights" / (hashlib.md5(key.encode()).hexdigest()[:12] + ".json")
+    if cache.exists():
+        return json.loads(cache.read_text())
+    tracks = max(1, probe(path)["audio_tracks"])
+    levels = [track_rms(path, t) for t in range(tracks)]
+    mic = find_mic(levels)
+    game = 0
+    if mic is not None:
+        # game loudness: of the other tracks, the one that follows your voice least (a game-only track beats the
+        # full mix, which also contains your mic)
+        def voice_overlap(t):
+            a, b = levels[t], levels[mic]
+            k = min(len(a), len(b))
+            return np.corrcoef(a[:k], b[:k])[0, 1] if k > 2 and a[:k].std() > 0 else 1.0
+        game = min((t for t in range(tracks) if t != mic and len(levels[t])), key=voice_overlap, default=0)
+    rms = levels[game]
+    if len(rms) < 10:
+        return []
+    n = len(rms)
     smooth = np.convolve(rms, np.ones(3) / 3, mode="same")
-    base = np.median(smooth) + 1e-6
-    score = smooth / base
+    game_score = smooth / (np.median(smooth) + 1e-6)
+
+    mic_score = None
+    if mic is not None and len(levels[mic]) >= 10:
+        m = levels[mic][:n]
+        voiced = m[~quiet_mask(m)]
+        if len(voiced) >= 10:   # need some normal talking to compare against
+            ms = np.convolve(m, np.ones(3) / 3, mode="same")
+            mic_score = np.zeros(n)
+            mic_score[:len(ms)] = ms / (np.median(voiced) + 1e-6)
+
+    if mic_score is None:       # single track or no clear mic: loudness only, as before
+        score, lead = game_score, np.zeros(n, dtype=bool)
+    else:
+        # your reactions (yelling, laughing louder than normal talk) count fully, game noise alone counts less,
+        # and a reaction right on top of a loud game moment is the best clip of all
+        score = np.maximum(mic_score, 0.6 * game_score) + 0.5 * ((mic_score >= 1.5) & (game_score >= 1.5))
+        lead = mic_score >= 0.6 * game_score
+
     picks = []
     for i in np.argsort(-score):
         if score[i] < 1.8:
             break
-        if all(abs(int(i) - p["time"]) > 45 for p in picks):
-            picks.append({"time": int(i), "score": round(float(score[i]), 1)})
+        t = max(0, int(i) - 2) if lead[i] else int(i)   # a reaction comes just after the play
+        if all(abs(t - p["time"]) > 45 for p in picks):
+            picks.append({"time": t, "score": round(float(score[i]), 1)})
         if len(picks) >= 12:
             break
     picks.sort(key=lambda p: p["time"])
