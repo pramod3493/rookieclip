@@ -11,6 +11,15 @@ HOW TO USE
    It lands in ..\shorts\NN-title\ (video.mp4, thumbnails, metadata.txt).
 4. Open the Library tab to edit the title/description, then upload (see below).
 
+KEEPING THE LIST TIDY
+- Downloaded YouTube clips have a red "YouTube" tag; clips you already made a Short from show "Short made".
+- Hover a recording and click the X: a downloaded YouTube clip is deleted; an OBS recording is only
+  hidden from the list (the file stays on disk). "show them" under the list brings hidden ones back.
+- "Clear YouTube clips" deletes every downloaded clip. "Clear all" also hides the current OBS recordings
+  and clears the preview cache; new recordings still appear. Your finished Shorts are never touched.
+- Library: "Delete" removes a Short from your shorts folder (not from YouTube).
+- "Clear" next to Create Short resets the title, description and tags.
+
 OBS TIPS
 - Settings > Output > Recording Format: choose mkv (crash-safe) or hybrid mp4. This app handles both.
 - Turn on the Replay Buffer (Settings > Output) and set a hotkey: press it right after a great

@@ -232,19 +232,100 @@ def add_folder():
     return jsonify(ok=True)
 
 
-@app.get("/api/sources")
-def sources():
+def scan_sources():
     items = []
     for folder in source_dirs():
         try:
             for e in os.scandir(folder):
                 if e.is_file() and Path(e.name).suffix.lower() in VIDEO_EXT:
                     st = e.stat()
-                    items.append({"path": e.path, "name": e.name, "size": st.st_size, "mtime": st.st_mtime})
+                    items.append({"path": str(Path(e.path).resolve()), "name": e.name, "size": st.st_size,
+                                  "mtime": st.st_mtime})
         except OSError:
             pass
-    items.sort(key=lambda x: -x["mtime"])
-    return jsonify(items[:200])
+    return items
+
+
+def is_import(path):
+    return Path(path).resolve().parent == IMPORTS.resolve()
+
+
+def used_sources():
+    """Recording file names that already have a Short made from them."""
+    out, names = Path(CFG["output_root"]), set()
+    for d in out.iterdir() if out.exists() else []:
+        src = parse_meta(d).get("SOURCE", "") if d.is_dir() else ""
+        if " @ " in src:
+            names.add(src.rsplit(" @ ", 1)[0])
+    return names
+
+
+def hidden_set():
+    return set(CFG.setdefault("hidden", []))
+
+
+@app.get("/api/sources")
+def sources():
+    items, hidden, used = scan_sources(), hidden_set(), used_sources()
+    # forget hidden entries whose files are gone
+    present = {i["path"] for i in items}
+    if hidden - present:
+        CFG["hidden"] = sorted(hidden & present)
+        save_config(CFG)
+        hidden &= present
+    visible = [dict(i, imported=is_import(i["path"]), used=i["name"] in used)
+               for i in items if i["path"] not in hidden]
+    visible.sort(key=lambda x: -x["mtime"])
+    return jsonify(items=visible[:200], hidden=len(hidden))
+
+
+def delete_file(p):
+    try:
+        Path(p).unlink(missing_ok=True)
+        return True
+    except OSError:  # e.g. still open in the player
+        return False
+
+
+@app.post("/api/sources/remove")
+def source_remove():
+    """Downloaded YouTube clips are deleted; OBS recordings are only hidden (never deleted)."""
+    p = need_allowed((request.json or {}).get("path"))
+    if is_import(p):
+        if not delete_file(p):
+            return jsonify(error="Couldn't delete it (file in use). Try again in a moment."), 409
+        return jsonify(deleted=True)
+    CFG["hidden"] = sorted(hidden_set() | {str(p)})
+    save_config(CFG)
+    return jsonify(hidden=True)
+
+
+def clear_cache():
+    import shutil
+    for sub in ("proxy", "highlights"):
+        shutil.rmtree(WORK / sub, ignore_errors=True)
+
+
+@app.post("/api/sources/clear")
+def source_clear():
+    what = (request.json or {}).get("what")
+    items = scan_sources()
+    failed = sum(not delete_file(i["path"]) for i in items if is_import(i["path"]))
+    hidden = 0
+    if what == "all":
+        obs = {i["path"] for i in items if not is_import(i["path"])}
+        hidden = len(obs - hidden_set())
+        CFG["hidden"] = sorted(hidden_set() | obs)
+        save_config(CFG)
+        clear_cache()
+    return jsonify(ok=True, failed=failed, hidden=hidden)
+
+
+@app.post("/api/sources/unhide")
+def source_unhide():
+    CFG["hidden"] = []
+    save_config(CFG)
+    return jsonify(ok=True)
 
 
 @app.get("/api/file")
@@ -566,6 +647,19 @@ def library_save():
     sections = parse_meta(folder)
     sections.update(TITLE=d.get("title", ""), DESCRIPTION=d.get("description", ""), TAGS=d.get("tags", ""))
     write_meta(folder, sections)
+    return jsonify(ok=True)
+
+
+@app.post("/api/library/delete")
+def library_delete():
+    import shutil
+    folder = need_allowed((request.json or {}).get("folder"))
+    if folder.parent != Path(CFG["output_root"]).resolve() or not folder.is_dir():
+        abort(403)
+    try:
+        shutil.rmtree(folder)
+    except OSError:
+        return jsonify(error="Couldn't delete it (a file is open somewhere). Close it and try again."), 409
     return jsonify(ok=True)
 
 

@@ -20,6 +20,14 @@
   .file { padding:7px 8px; border-radius:6px; cursor:pointer; border:1px solid transparent; word-break:break-all; }
   .file:hover { background:#2a2358; } .file.on { background:#2a2358; border-color:var(--teal); }
   .file small { display:block; color:var(--mut); }
+  .file { display:flex; gap:6px; align-items:flex-start; }
+  .file .fn { flex:1; min-width:0; }
+  .file .x { background:none; border:0; color:var(--mut); cursor:pointer; font-size:15px; padding:0 4px; visibility:hidden; }
+  .file:hover .x, .file.on .x { visibility:visible; } .file .x:hover { color:var(--pink); }
+  .badge { display:inline-block; font-size:10px; font-weight:700; padding:1px 6px; border-radius:8px; margin-right:4px; vertical-align:1px; }
+  .badge.yt { background:#ff0033; color:#fff; } .badge.used { background:#0d3b38; color:var(--teal); }
+  button.btn.sm { padding:5px 10px; font-weight:600; font-size:12px; }
+  button.btn.danger { background:#4a1f3d; color:#ffb3d4; }
   input[type=text], textarea, select { width:100%; background:#120e28; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
   textarea { resize:vertical; }
   button.btn { background:var(--teal); color:#07141a; border:0; border-radius:6px; padding:8px 14px; font-weight:700; cursor:pointer; }
@@ -58,7 +66,12 @@
   <aside class="panel">
     <h3>Recordings</h3>
     <div id="files">Loading…</div>
-    <div class="row"><button class="btn alt" id="refresh">Refresh</button></div>
+    <div class="row">
+      <button class="btn alt sm" id="refresh">Refresh</button>
+      <button class="btn danger sm" id="clearImports" title="Delete all clips downloaded from YouTube">Clear YouTube clips</button>
+      <button class="btn danger sm" id="clearAll" title="Delete YouTube clips, hide OBS recordings, clear preview cache">Clear all</button>
+    </div>
+    <div id="listMsg" style="color:var(--mut);font-size:12px"></div>
     <h3 style="margin-top:14px">Import from YouTube</h3>
     <input type="text" id="ytUrl" placeholder="https://www.youtube.com/watch?v=...">
     <textarea id="ytRanges" rows="3" placeholder="One range per line:&#10;12:34-13:10&#10;1:02:03-1:02:40" style="margin-top:6px"></textarea>
@@ -105,6 +118,7 @@
       <input type="text" id="tags" placeholder="tags, comma separated" style="margin-top:8px">
       <div class="row">
         <button class="btn pink" id="export">Create Short</button>
+        <button class="btn alt" id="clearForm" title="Reset title, description and tags">Clear</button>
         <span style="color:var(--mut)">Saved into your <b>shorts</b> folder with thumbnails + metadata</span>
       </div>
       <div id="bar"><div></div></div>
@@ -141,17 +155,51 @@ async function poll(id, onTick) {
 }
 
 // ---------- sources
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let fileList = [];
 async function loadFiles() {
-  const list = await api("/api/sources");
-  $("#files").innerHTML = list.length ? "" : "No videos found. Add your OBS folder below.";
+  const {items: list, hidden} = await api("/api/sources");
+  fileList = list;
+  $("#files").innerHTML = list.length ? "" : "No videos here. Add your OBS folder or import from YouTube below.";
   for (const f of list) {
     const d = document.createElement("div");
     d.className = "file" + (cur === f.path ? " on" : "");
-    d.innerHTML = `${f.name}<small>${new Date(f.mtime*1000).toLocaleString()} · ${mb(f.size)}</small>`;
+    d.innerHTML = `<div class="fn">${f.imported ? '<span class="badge yt">YouTube</span>' : ""}${f.used ? '<span class="badge used">✓ Short made</span>' : ""}${esc(f.name)}
+      <small>${new Date(f.mtime*1000).toLocaleString()} · ${mb(f.size)}</small></div>
+      <button class="x" title="${f.imported ? "Delete this downloaded clip" : "Hide from list (file stays on disk)"}">✕</button>`;
     d.onclick = () => openFile(f.path);
+    d.querySelector(".x").onclick = e => { e.stopPropagation(); removeFile(f); };
     $("#files").appendChild(d);
   }
+  const nImp = list.filter(f => f.imported).length;
+  $("#clearImports").disabled = !nImp; $("#clearAll").disabled = !list.length;
+  $("#listMsg").innerHTML = hidden ? `${hidden} hidden recording(s) · <a href="#" id="unhide" style="color:var(--teal)">show them</a>` : "";
+  if (hidden) $("#unhide").onclick = async e => { e.preventDefault(); await api("/api/sources/unhide", {}); loadFiles(); };
 }
+function closeEditor() {  // releases the file so Windows lets us delete it
+  cur = null; info = null; v.pause(); v.removeAttribute("src"); v.load();
+  $("#prep").textContent = ""; $("#chips").innerHTML = ""; $("#sugMsg").textContent = "";
+}
+async function removeFile(f) {
+  if (f.imported && !confirm(`Delete the downloaded clip?\n\n${f.name}`)) return;
+  if (cur === f.path) closeEditor();
+  try { await api("/api/sources/remove", {path:f.path}); }
+  catch (e) { $("#listMsg").textContent = e.message; return; }
+  loadFiles();
+}
+async function clearList(what) {
+  const nImp = fileList.filter(f => f.imported).length, nObs = fileList.length - nImp;
+  const text = what === "all"
+    ? `Clear the whole list?\n\n• Delete ${nImp} downloaded YouTube clip(s)\n• Hide ${nObs} OBS recording(s) (files stay on disk, new recordings still show up)\n• Clear the preview cache\n\nYour finished Shorts are not touched.`
+    : `Delete all ${nImp} downloaded YouTube clip(s)?\n\nYour finished Shorts are not touched.`;
+  if (!confirm(text)) return;
+  if (cur && (what === "all" || fileList.find(f => f.path === cur && f.imported))) closeEditor();
+  const r = await api("/api/sources/clear", {what});
+  await loadFiles();
+  if (r.failed) $("#listMsg").textContent = `${r.failed} file(s) were in use and couldn't be deleted. Try again.`;
+}
+$("#clearImports").onclick = () => clearList("imports");
+$("#clearAll").onclick = () => clearList("all");
 async function openFile(path) {
   cur = path; loadFiles();
   $("#chips").innerHTML = ""; $("#sugMsg").textContent = "";
@@ -231,8 +279,14 @@ $("#export").onclick = async () => {
       thumb_time: v.currentTime >= start && v.currentTime <= end ? v.currentTime : null});
     const folder = await poll(job, j => { $("#bar div").style.width = j.progress*100 + "%"; $("#msg").textContent = j.message; });
     $("#msg").className = "ok"; $("#msg").textContent = "Done! Saved to " + folder;
+    loadFiles();
   } catch (e) { $("#msg").className = "err"; $("#msg").textContent = e.message; }
   $("#export").disabled = false;
+};
+
+$("#clearForm").onclick = () => {
+  $("#title").value = ""; $("#desc").value = ""; $("#tags").value = cfg.default_tags || "";
+  $("#msg").textContent = ""; $("#bar div").style.width = "0";
 };
 
 // ---------- library
@@ -251,11 +305,18 @@ async function loadLibrary() {
         ${it.has_video ? `<a class="btn alt" style="text-decoration:none" target="_blank" href="/api/file?path=${encodeURIComponent(it.video)}">▶ Play</a>` : ""}
         <button class="btn alt s">Save</button><button class="btn alt o">Open folder</button>
         ${it.published || !it.has_video ? "" : `<button class="btn pink u">Upload (private)</button>`}
+        <button class="btn danger sm del" style="margin-left:auto">Delete</button>
       </div>${pub}<div class="m" style="color:var(--mut)"></div>`;
     d.querySelector(".d").value = it.description; d.querySelector(".g").value = it.tags;
     const msg = t => d.querySelector(".m").textContent = t;
     d.querySelector(".s").onclick = async () => { await api("/api/library/save", {folder:it.folder, title:d.querySelector(".t").value, description:d.querySelector(".d").value, tags:d.querySelector(".g").value}); msg("Saved"); };
     d.querySelector(".o").onclick = () => api("/api/library/open", {folder:it.folder});
+    d.querySelector(".del").onclick = async () => {
+      const note = it.published ? "\n\nThis only deletes it from your PC. The YouTube upload stays (delete it in YouTube Studio if needed)." : "";
+      if (!confirm(`Delete this Short from your shorts folder?\n\n${it.name}${note}`)) return;
+      try { await api("/api/library/delete", {folder:it.folder}); loadLibrary(); loadFiles(); }
+      catch (e) { msg(e.message); }
+    };
     const u = d.querySelector(".u");
     if (u) u.onclick = async () => {
       if (!confirm("Upload this Short to YouTube as PRIVATE? You can make it public in YouTube Studio.")) return;
