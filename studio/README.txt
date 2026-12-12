@@ -1,14 +1,17 @@
 ROOKIECLIP
 ==============
 Local web app: turns your OBS recordings into YouTube Shorts.
-Start it by double-clicking run.bat, then open http://127.0.0.1:5055
+Start it by double-clicking RookieClip.exe (download) or run.bat (from source).
+It opens in your browser at http://127.0.0.1:5055
 
 HOW TO USE
 1. Pick a recording on the left (OBS folder is auto-detected; add it by hand if not).
-2. Scrub the video, press I / O to mark start / end (or type the times).
-   Or click "Suggest highlights" to jump to the loudest moments.
+2. Drag the start / end handles on the trim bar under the video (the video shows the frame
+   while you drag; drag the middle to move the whole clip). I / O keys or typed times work too.
+   Or click "Suggest highlights" to jump to the best moments.
 3. Choose a format, type a hook title, click "Create Short".
-   It lands in ..\shorts\NN-title\ (video.mp4, thumbnails, metadata.txt).
+   It lands in your shorts folder as NN-title\ (video.mp4, thumbnails, metadata.txt).
+   RookieClip.exe: Videos\RookieClip Shorts. From source: ..\shorts.
 4. Open the Library tab to edit the title/description, then upload (see below).
 
 KEEPING THE LIST TIDY
@@ -40,16 +43,19 @@ IMPORT FROM A YOUTUBE LINK (your own streams / videos)
 - Then trim, pick a format and Create Short as usual.
 - Only use this for content you own. Downloading other people's videos breaks YouTube's terms,
   and re-uploading their footage as Shorts can get your channel a copyright strike.
-- If downloads stop working, YouTube probably changed something: run  pip install -U yt-dlp
+- If downloads stop working, YouTube probably changed something: from source run  pip install -U yt-dlp,
+  or download the newest RookieClip.exe.
 
 UPLOADING TO YOUTUBE (one-time setup, ~10 minutes)
 You can always skip this and upload by hand in YouTube Studio.
+Click "Connect YouTube" at the top right of the app. The panel shows these steps:
 1. console.cloud.google.com > create a project.
 2. APIs & Services > Library > enable "YouTube Data API v3".
 3. OAuth consent screen: User type External, add your own Google account under "Test users".
-4. Credentials > Create credentials > OAuth client ID > "Desktop app".
-5. Download the JSON, rename it client_secret.json, put it in the "config" folder here.
+4. Credentials > Create credentials > OAuth client ID > "Desktop app". Download the JSON.
+5. Pick that file in the panel.
 6. Click Upload on a Short in the Library: a browser opens once to sign in and allow it.
+"Disconnect" in the same panel removes the client file and sign-in from this PC.
 
 Things to know:
 - New API projects are only allowed to upload as PRIVATE until Google audits them.
@@ -59,6 +65,8 @@ Things to know:
 - No thumbnails/pinned comments through the API here; set them in Studio.
 
 FILES
+Settings live in %LOCALAPPDATA%\RookieClip for RookieClip.exe, or in this folder from source.
+"Open settings folder" in the YouTube panel opens it.
 config\config.json   folders, default description footer and tags (edit freely)
 work\                preview copies and highlight cache (safe to delete)
 Everything only listens on 127.0.0.1 and can only read your configured folders.

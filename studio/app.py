@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -17,9 +18,16 @@ import numpy as np
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path(__file__).resolve().parent
+FROZEN = getattr(sys, "frozen", False)  # running as the packaged RookieClip.exe
+# APP: the program's own files (static/). DATA: settings, cache and downloads.
+# From source both are this folder, as before. The .exe keeps its data in %LOCALAPPDATA%\RookieClip.
+APP = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+BASE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "RookieClip" if FROZEN else APP
+BASE.mkdir(parents=True, exist_ok=True)
 CONFIG_DIR = BASE / "config"
 WORK = BASE / "work"
+DEFAULT_OUTPUT = Path.home() / "Videos" / "RookieClip Shorts" if FROZEN else BASE.parent / "shorts"
+PORT = int(os.environ.get("ROOKIECLIP_PORT", 5055))
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm", ".m4v"}
 BROWSER_OK = {".mp4", ".webm", ".m4v"}
@@ -50,9 +58,9 @@ def load_config():
     folders = detect_obs_folders() or [str(Path.home() / "Videos")]
     cfg = {
         "source_folders": folders,
-        "output_root": str(BASE.parent / "shorts"),
-        "description_footer": "🎮 I stream Apex Legends: subscribe to Respawn Rookie for game clips and streams!\n\n#Shorts #ApexLegends #Gaming",
-        "default_tags": "apex legends, gaming shorts, respawn rookie",
+        "output_root": str(DEFAULT_OUTPUT),
+        "description_footer": "#Shorts #Gaming",
+        "default_tags": "gaming shorts, gameplay",
         "made_for_kids": False,
     }
     save_config(cfg)
@@ -199,17 +207,17 @@ def probe(path):
 # ----------------------------------------------------------------- sources
 @app.get("/")
 def index():
-    return send_from_directory(BASE / "static", "index.html")
+    return send_from_directory(APP / "static", "index.html")
 
 
 @app.get("/logo.png")
 def logo():
-    return send_from_directory(BASE / "static", "logo.png")
+    return send_from_directory(APP / "static", "logo.png")
 
 
 @app.get("/favicon.png")
 def favicon():
-    return send_from_directory(BASE / "static", "favicon.png")
+    return send_from_directory(APP / "static", "favicon.png")
 
 
 @app.get("/api/config")
@@ -218,7 +226,41 @@ def get_config():
         source_folders=CFG["source_folders"], output_root=CFG["output_root"],
         description_footer=CFG["description_footer"], default_tags=CFG["default_tags"],
         youtube_ready=(CONFIG_DIR / "client_secret.json").exists(),
+        youtube_signed_in=(CONFIG_DIR / "token.json").exists(),
     )
+
+
+@app.post("/api/youtube/connect")
+def youtube_connect():
+    """Save the client_secret.json the user picked (their own Google Cloud 'Desktop app' OAuth client)."""
+    text = (request.json or {}).get("json", "")
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return jsonify(error="That file isn't valid JSON."), 400
+    client = data.get("installed") if isinstance(data, dict) else None
+    if not isinstance(client, dict) or not client.get("client_id") or not client.get("client_secret"):
+        kind = "a Web application" if isinstance(data, dict) and "web" in data else "an OAuth client"
+        return jsonify(error=f"This isn't a Desktop app client file (looks like {kind}). "
+                             "In Google Cloud, create an OAuth client ID of type 'Desktop app' and download its JSON."), 400
+    CONFIG_DIR.mkdir(exist_ok=True)
+    (CONFIG_DIR / "client_secret.json").write_text(json.dumps(data), encoding="utf-8")
+    (CONFIG_DIR / "token.json").unlink(missing_ok=True)   # a new client needs a fresh sign-in
+    return jsonify(ok=True)
+
+
+@app.post("/api/youtube/disconnect")
+def youtube_disconnect():
+    for f in ("token.json", "client_secret.json"):
+        (CONFIG_DIR / f).unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
+@app.post("/api/config/open")
+def open_config_folder():
+    CONFIG_DIR.mkdir(exist_ok=True)
+    os.startfile(CONFIG_DIR)
+    return jsonify(ok=True)
 
 
 @app.post("/api/config/add_folder")
@@ -745,11 +787,33 @@ def library_upload():
     if read_published(folder):
         return jsonify(error="Already uploaded"), 400
     if not (CONFIG_DIR / "client_secret.json").exists():
-        return jsonify(error="YouTube isn't set up yet. See README.txt (client_secret.json)."), 400
+        return jsonify(error="YouTube isn't connected yet. Click 'YouTube' at the top right to set it up."), 400
     privacy = d.get("privacy") if d.get("privacy") in ("private", "unlisted", "public") else "private"
     return jsonify(job=start_job(do_upload, str(folder), privacy))
 
 
+def already_running():
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
 if __name__ == "__main__":
-    print("RookieClip -> http://127.0.0.1:5055")
-    app.run(host="127.0.0.1", port=5055, threaded=True)
+    url = f"http://127.0.0.1:{PORT}"
+    if FROZEN:
+        import webbrowser
+        if already_running():   # double-clicked again: just show the open app
+            webbrowser.open(url)
+            sys.exit(0)
+        print(f"RookieClip is running at {url}\nYour browser opens by itself. Close this window to quit RookieClip.\n")
+        print(f"Settings and cache: {BASE}\nShorts are saved in: {CFG['output_root']}\n")
+        import logging
+        import flask.cli
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)   # hide request logs and the dev-server warning
+        flask.cli.show_server_banner = lambda *a, **k: None
+        if not os.environ.get("ROOKIECLIP_NO_BROWSER"):
+            threading.Timer(1.0, webbrowser.open, (url,)).start()
+    else:
+        print(f"RookieClip -> {url}")
+    app.run(host="127.0.0.1", port=PORT, threaded=True)

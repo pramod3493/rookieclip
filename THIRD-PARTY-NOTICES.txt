@@ -1,0 +1,25 @@
+RookieClip itself is released under the MIT License (see LICENSE).
+
+The packaged RookieClip.exe also contains the following third-party software, each under its own license.
+
+FFmpeg
+  A separate program that RookieClip runs to read and write video. Bundled build: gyan.dev "essentials",
+  through the imageio-ffmpeg package. This build is licensed under the GNU General Public License v3 (GPLv3).
+  RookieClip only runs ffmpeg.exe as a separate program and does not link to it.
+  Source code: https://ffmpeg.org/download.html  ·  Build details: https://www.gyan.dev/ffmpeg/builds/
+  License: https://www.gnu.org/licenses/gpl-3.0.html
+
+Python               PSF License               https://www.python.org/
+Flask, Werkzeug,
+Jinja2, click        BSD-3-Clause              https://palletsprojects.com/
+NumPy                BSD-3-Clause              https://numpy.org/
+Pillow               MIT-CMU (HPND)            https://python-pillow.org/
+imageio-ffmpeg       BSD-2-Clause              https://github.com/imageio/imageio-ffmpeg
+yt-dlp               Unlicense                 https://github.com/yt-dlp/yt-dlp
+google-api-python-client,
+google-auth,
+google-auth-oauthlib Apache-2.0                https://github.com/googleapis
+PyInstaller          GPLv2 with bootloader exception (allows distributing built apps under any license)
+                                               https://pyinstaller.org/
+
+Each package's full license text is included in its distribution and on its project page.

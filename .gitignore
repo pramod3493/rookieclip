@@ -17,3 +17,8 @@ __pycache__/
 *.mkv
 *.mov
 *.webm
+
+# Building RookieClip.exe (python build.py)
+.build-venv/
+build/
+dist/
