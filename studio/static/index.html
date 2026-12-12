@@ -40,6 +40,11 @@
   #stage { position:relative; display:inline-block; width:100%; background:#000; border-radius:8px; overflow:hidden; }
   #v { width:100%; max-height:52vh; display:block; background:#000; }
   #crop { position:absolute; top:0; bottom:0; border:3px solid var(--yellow); background:rgba(255,214,0,.12); pointer-events:none; display:none; }
+  #trim { position:relative; height:34px; margin-top:10px; background:#120e28; border:1px solid var(--line); border-radius:6px; cursor:pointer; user-select:none; touch-action:none; }
+  #trimSel { position:absolute; top:0; bottom:0; background:rgba(0,230,200,.22); border-top:2px solid var(--teal); border-bottom:2px solid var(--teal); cursor:grab; }
+  #trim .h { position:absolute; top:-4px; bottom:-4px; width:14px; margin-left:-7px; background:var(--teal); border-radius:4px; cursor:ew-resize; z-index:1; }
+  #trim .h::after { content:""; position:absolute; left:5px; top:30%; bottom:30%; width:4px; border-left:1px solid #07141a; border-right:1px solid #07141a; }
+  #trimHead { position:absolute; top:-5px; bottom:-5px; width:2px; margin-left:-1px; background:var(--yellow); pointer-events:none; z-index:2; }
   #bar { height:10px; background:#120e28; border-radius:5px; overflow:hidden; margin-top:8px; }
   #bar div { height:100%; width:0; background:var(--teal); transition:width .3s; }
   #msg { color:var(--mut); margin-top:4px; min-height:18px; }
@@ -86,6 +91,7 @@
   <section>
     <div class="panel">
       <div id="stage"><video id="v" controls preload="metadata"></video><div id="crop"></div></div>
+      <div id="trim" title="Drag the handles to set start and end · drag the middle to move the clip · click to jump"><div id="trimSel"></div><div class="h" id="hStart"></div><div class="h" id="hEnd"></div><div id="trimHead"></div></div>
       <div id="prep" style="color:var(--mut);margin-top:6px"></div>
       <div class="row">
         <button class="btn alt" id="setStart">Set start <kbd>I</kbd></button>
@@ -231,7 +237,45 @@ $("#ytGo").onclick = async () => {
 // ---------- clip controls
 const v = $("#v");
 const updateLen = () => { const d = parse($("#end").value) - parse($("#start").value);
-  $("#len").textContent = isNaN(d) ? "" : `${d.toFixed(1)} s` + (d > 60 ? " (over 60 s)" : ""); };
+  $("#len").textContent = isNaN(d) ? "" : `${d.toFixed(1)} s` + (d > 60 ? " (over 60 s)" : ""); drawTrim(); };
+
+// ---------- trim bar: drag handles instead of (or as well as) pressing I / O
+const total = () => (info && info.duration) || v.duration || 0;
+const pct = t => Math.min(100, Math.max(0, t / total() * 100)) + "%";
+function drawTrim() {
+  const T = total(), s = parse($("#start").value), e = parse($("#end").value);
+  $("#trim").style.opacity = T ? 1 : .4;
+  if (!T || isNaN(s) || isNaN(e)) return;
+  $("#hStart").style.left = $("#trimSel").style.left = pct(s);
+  $("#hEnd").style.left = pct(e);
+  $("#trimSel").style.width = Math.max(0, Math.min(e, T) - s) / T * 100 + "%";
+  $("#trimHead").style.left = pct(v.currentTime || 0);
+}
+let trimDrag = null;
+const barTime = ev => { const r = $("#trim").getBoundingClientRect();
+  return Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * total(); };
+$("#trim").addEventListener("pointerdown", ev => {
+  if (!total()) return;
+  const t = barTime(ev), what = ev.target.id === "hStart" ? "start" : ev.target.id === "hEnd" ? "end" : ev.target.id === "trimSel" ? "move" : "seek";
+  trimDrag = {what, t0:t, s0:parse($("#start").value), e0:parse($("#end").value)};
+  $("#trim").setPointerCapture(ev.pointerId); clipEnd = null; v.pause();
+  if (what === "move") $("#trimSel").style.cursor = "grabbing";
+  trimMove(ev);
+});
+function trimMove(ev) {
+  if (!trimDrag) return;
+  const T = total(), t = barTime(ev), d = trimDrag, MIN = 1;
+  if (d.what === "start") { const s = Math.min(t, d.e0 - MIN); $("#start").value = fmt(Math.max(0, s)); v.currentTime = Math.max(0, s); }
+  else if (d.what === "end") { const e = Math.max(t, d.s0 + MIN); $("#end").value = fmt(Math.min(T, e)); v.currentTime = Math.min(T, e); }
+  else if (d.what === "move") { const len = d.e0 - d.s0, s = Math.min(Math.max(0, d.s0 + t - d.t0), T - len);
+    $("#start").value = fmt(s); $("#end").value = fmt(s + len); v.currentTime = s; }
+  else v.currentTime = t;
+  updateLen();
+}
+$("#trim").addEventListener("pointermove", trimMove);
+$("#trim").addEventListener("pointerup", () => { trimDrag = null; $("#trimSel").style.cursor = ""; });
+v.addEventListener("timeupdate", drawTrim); v.addEventListener("seeked", drawTrim); v.addEventListener("loadedmetadata", drawTrim);
+window.addEventListener("resize", drawTrim);
 $("#setStart").onclick = () => { $("#start").value = fmt(v.currentTime); updateLen(); };
 $("#setEnd").onclick = () => { $("#end").value = fmt(v.currentTime); updateLen(); };
 $("#start").oninput = $("#end").oninput = updateLen;
