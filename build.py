@@ -27,6 +27,7 @@ def main():
         venv.create(VENV, with_pip=True)
     run(PY, "-m", "pip", "install", "-q", "--upgrade", "pip")
     run(PY, "-m", "pip", "install", "-q", "-r", STUDIO / "requirements.txt", "pyinstaller")
+    run(PY, "-m", "pip", "install", "-q", "--upgrade", "yt-dlp")   # YouTube changes often, so ship the newest one
 
     # Windows icon from the app logo
     BUILD.mkdir(exist_ok=True)

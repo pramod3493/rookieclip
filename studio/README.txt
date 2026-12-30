@@ -40,6 +40,7 @@ IMPORT FROM A YOUTUBE LINK (your own streams / videos)
   (hours work too: 1:02:03-1:02:40; each range 1 s to 10 min, up to 10 lines).
 - Tick "This is my own video / stream" and click Download clips. Only those sections are
   downloaded (up to 1080p) into the "imports" folder and appear in the Recordings list.
+- Works right after a stream ends too, while YouTube still says "processing" (within a few minutes, up to 1080p).
 - Then trim, pick a format and Create Short as usual.
 - Only use this for content you own. Downloading other people's videos breaks YouTube's terms,
   and re-uploading their footage as Shorts can get your channel a copyright strike.

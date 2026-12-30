@@ -431,6 +431,107 @@ def parse_ranges(text):
     return out
 
 
+def media_start(path):
+    """Time of the first frame in a file, in seconds."""
+    r = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, creationflags=POPEN_FLAGS)
+    m = re.search(rb"Duration: .*?start: (-?[\d.]+)", r.stderr)
+    return float(m[1]) if m else 0.0
+
+
+def import_post_live(job, meta, ranges):
+    """Cut ranges out of a stream that ended but is still processing on YouTube.
+
+    Such a stream is only offered as a long list of short pieces (about 5 s each) that keep their time in the stream.
+    So fetch just the pieces around each range and cut them exactly.
+    """
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import yt_dlp
+    from yt_dlp.networking import Request
+    from yt_dlp.utils import sanitize_filename
+
+    formats = [f for f in meta.get("formats") or [] if f.get("fragments")]
+    # short side, so a vertical 1080x1920 stream counts as 1080p too
+    size = lambda f: min(f.get("height") or 0, f.get("width") or 0)
+    videos = [f for f in formats if f.get("vcodec") not in (None, "none") and size(f) <= 1080]
+    audios = [f for f in formats if f.get("vcodec") == "none" and f.get("ext") == "m4a"]
+    if not videos or not audios:
+        raise RuntimeError("This stream just ended and YouTube isn't offering its video yet. Try again in a few minutes, "
+                           "or use your local OBS recording.")
+    video = max(videos, key=lambda f: (size(f), f["vcodec"].startswith("avc1"), f.get("tbr") or 0))
+    audio = max(audios, key=lambda f: f.get("tbr") or 0)
+    total = meta.get("duration")
+    for s, e in ranges:
+        if total and e > total + 1:
+            raise RuntimeError(f"The stream is only {int(total // 3600)}:{int(total % 3600 // 60):02}:{int(total % 60):02} "
+                               "long. Check your time ranges.")
+
+    saved = []
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl, \
+            tempfile.TemporaryDirectory(dir=WORK, prefix="live-") as tmp:
+
+        def fetch(fmt, n):
+            path = Path(tmp) / f"{fmt['format_id']}-{n}"
+            if not path.exists():
+                for attempt in range(4):
+                    try:
+                        data = ydl.urlopen(Request(fmt["fragments"][n]["url"], headers=fmt.get("http_headers") or {})).read()
+                        break
+                    except Exception:
+                        if attempt == 3:
+                            raise
+                        time.sleep(1 + attempt)
+                part = path.with_suffix(".part")
+                part.write_bytes(data)
+                part.replace(path)
+            return path
+
+        def pieces(fmt, s, e):
+            """Numbers of the pieces that cover s to e."""
+            step, last = fmt.get("target_duration") or 5, len(fmt["fragments"]) - 1
+            first = min(max(int(s / step), 0), last)
+            for _ in range(8):      # pieces aren't all the same length, so check the real time and step back if needed
+                late = media_start(fetch(fmt, first)) - s
+                if late <= 0 or first == 0:
+                    break
+                first = max(0, first - max(1, int(late / step)))
+            end = min(first + int((e - s) / step) + 2, last)
+            while end < last and media_start(fetch(fmt, end)) < e:
+                end += 1
+            return range(first, end + 1)
+
+        for i, (s, e) in enumerate(ranges):
+            job["message"] = f"Downloading clip {i + 1}/{len(ranges)} (stream still processing on YouTube)..."
+            plan = [(fmt, pieces(fmt, s, e)) for fmt in (video, audio)]
+            with ThreadPoolExecutor(6) as pool:
+                todo = [pool.submit(fetch, fmt, n) for fmt, numbers in plan for n in numbers]
+                for k, f in enumerate(as_completed(todo), 1):
+                    f.result()
+                    job["progress"] = min(0.98, (i + 0.8 * k / len(todo)) / len(ranges))
+            inputs = []
+            for fmt, numbers in plan:
+                joined = Path(tmp) / f"clip{i}-{fmt['format_id']}.mp4"
+                with open(joined, "wb") as out:
+                    for n in numbers:
+                        out.write(fetch(fmt, n).read_bytes())
+                # seek_timestamp: -ss means the time in the stream, not in this file
+                inputs += ["-seek_timestamp", "1", "-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", str(joined)]
+            job["message"] = f"Cutting clip {i + 1}/{len(ranges)}..."
+            name = sanitize_filename(meta.get("title") or "stream")[:50].strip()
+            target = IMPORTS / f"{name} [{meta['id']}] {int(s)}-{int(e)}.mp4"
+            r = subprocess.run([FFMPEG, "-y", "-v", "error", *inputs, "-map", "0:v:0", "-map", "1:a:0",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
+                                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(target)],
+                               capture_output=True, creationflags=POPEN_FLAGS)
+            if r.returncode:
+                target.unlink(missing_ok=True)
+                raise RuntimeError("Couldn't cut the clip: " + r.stderr.decode(errors="replace")[-300:])
+            saved.append(str(target))
+            for f in Path(tmp).iterdir():
+                f.unlink()
+    return saved
+
+
 def do_import(job, url, ranges):
     import yt_dlp
     from yt_dlp.utils import download_range_func
@@ -442,8 +543,8 @@ def do_import(job, url, ranges):
     if status in ("is_live", "is_upcoming"):
         raise RuntimeError("This stream is still live (or hasn't started). Clip it after it ends, or use your OBS recording.")
     if status == "post_live":
-        raise RuntimeError("This stream just ended and YouTube is still processing it, so sections can't be downloaded yet. "
-                           "Try again in a while (the video page will show HD once processing finishes), or use your local OBS recording.")
+        # Just ended: YouTube can take hours to make the normal video, but the stream's own pieces are already there.
+        return import_post_live(job, meta, ranges)
     for i, (s, e) in enumerate(ranges):
         tag = f"{int(s)}-{int(e)}"
 

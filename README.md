@@ -12,7 +12,7 @@ Turn your OBS recordings into YouTube Shorts in about two minutes. Free, runs on
 - **Vertical formats:** *game fit* (whole screen with a blurred background, so the HUD stays visible), *crop to fill* (zoomed, with a crop slider), or *landscape 16:9*.
 - **Create Short:** one click gives a folder with `video.mp4`, a vertical and a landscape thumbnail with your title on them, and a ready-to-paste title, description and tags. Game and mic audio are mixed and the volume is evened out.
 - **Upload to YouTube as private** straight from the Library (optional, one-time setup, see below).
-- **Import from your own YouTube videos:** download just the time ranges you need from your own streams.
+- **Import from your own YouTube videos:** download just the time ranges you need from your own streams, even right after a stream ends while YouTube still says "processing".
 
 | Crop to fill | Your Shorts library |
 |---|---|
